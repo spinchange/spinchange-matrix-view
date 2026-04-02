@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Spinchange: Time Freeze Edition</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Courier New', monospace; cursor: crosshair; }
+        canvas { display: block; }
+        #ui { 
+            position: fixed; bottom: 70px; left: 20px; 
+            color: #0f0; border: 1px solid #0f0; padding: 15px; 
+            background: rgba(0,10,0,0.8); pointer-events: none;
+            text-transform: uppercase; letter-spacing: 2px; z-index: 100;
+        }
+        .ticker-wrap {
+            position: fixed; bottom: 0; width: 100%; height: 50px;
+            background: rgba(10, 25, 10, 0.85); border-top: 1px solid #ff6600;
+            overflow: hidden; display: flex; align-items: center; z-index: 20;
+            backdrop-filter: blur(5px);
+        }
+        .ticker-move { display: flex; white-space: nowrap; animation: tickerSlide 80s linear infinite; }
+        @keyframes tickerSlide { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+        .ticker-item { padding: 0 50px; color: #fff; font-size: 13px; text-decoration: none; border-right: 1px solid #333; }
+        @keyframes freezeGlow { from { box-shadow: 0 0 5px #0f0; } to { box-shadow: 0 0 25px #0f0; } }
+        .frozen-ui { animation: freezeGlow 0.5s infinite alternate; border-color: #fff !important; color: #fff !important; }
+    </style>
+</head>
+<body oncontextmenu="return false;"> <div id="ui">
+        STATUS: <span id="status-text">ACTIVE</span><br>
+        FIELD: SPINCHANGE_v4<br>
+        [RIGHT-CLICK TO FREEZE TIME]
+    </div>
+
+    <canvas id="c"></canvas>
+
+    <div class="ticker-wrap">
+        <div class="ticker-move" id="ticker-content"></div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const ui = document.getElementById('ui');
+    const statusText = document.getElementById('status-text');
+
+    let w, h, cx, cy;
+    let tx = 0, ty = 0, curTX = 0, curTY = 0;
+    let isFrozen = false; // THE EASTER EGG STATE
+
+    const specialChars = "SPINCHANGE";
+    const glyphs = (specialChars + "λξψΩ$#!@%&*01").split("");
+    const particles = [];
+    const count = 350, fov = 400;
+
+    // --- Interaction Logic ---
+    window.addEventListener('mousedown', (e) => { if (e.button === 2) { isFrozen = true; ui.classList.add('frozen-ui'); statusText.innerText = "TEMPORAL_HALT"; } });
+    window.addEventListener('mouseup', (e) => { if (e.button === 2) { isFrozen = false; ui.classList.remove('frozen-ui'); statusText.innerText = "ACTIVE"; } });
+    window.addEventListener('mousemove', (e) => { tx = (e.clientX - cx) / cx; ty = (e.clientY - cy) / cy; });
+    
+    function resize() {
+        w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight;
+        cx = w / 2; cy = h / 2;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function createParticle(init = false) {
+        const char = glyphs[Math.floor(Math.random() * glyphs.length)];
+        return {
+            x: (Math.random() - 0.5) * 4000,
+            y: (Math.random() - 0.5) * 4000,
+            z: init ? Math.random() * 2000 : 2000,
+            vz: -(Math.random() * 12 + 8),
+            p: Math.random() * Math.PI, y: Math.random() * Math.PI,
+            sp: (Math.random() - 0.5) * 0.1, sy: (Math.random() - 0.5) * 0.1,
+            char: char,
+            isSpecial: specialChars.includes(char) // The "Your" check
+        };
+    }
+
+    for (let i = 0; i < count; i++) particles.push(createParticle(true));
+
+    function draw() {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillRect(0, 0, w, h);
+
+        // Tilt only moves if not frozen (or moves slower)
+        const lerpFactor = isFrozen ? 0.01 : 0.05;
+        curTX += (tx - curTX) * lerpFactor;
+        curTY += (ty - curTY) * lerpFactor;
+
+        for (let p of particles) {
+            // THE EASTER EGG LOGIC
+            // If frozen, only 'SPINCHANGE' characters get to move/tumble
+            if (!isFrozen || p.isSpecial) {
+                p.z += p.vz;
+                p.p += p.sp;
+                p.y += p.sy;
+            }
+
+            if (p.z <= 0) Object.assign(p, createParticle());
+
+            const offX = p.x - (curTX * 1000);
+            const offY = p.y - (curTY * 1000);
+            const scale = fov / Math.max(1, p.z);
+            const sx = offX * scale + cx;
+            const sy = offY * scale + cy;
+
+            if (sx < 0 || sx > w || sy < 0 || sy > h) continue;
+
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.rotate(p.p);
+            ctx.scale(Math.cos(p.y), 1);
+            
+            // Special characters glow brighter during a freeze
+            const alpha = Math.min(1, (2000 - p.z) / 1000);
+            ctx.fillStyle = (isFrozen && p.isSpecial) ? `rgba(255, 255, 255, ${alpha})` : `rgba(0, 255, 120, ${alpha})`;
+            ctx.font = `bold ${scale * 30}px monospace`;
+            ctx.textAlign = "center";
+            ctx.fillText(p.char, 0, 0);
+            ctx.restore();
+        }
+        requestAnimationFrame(draw);
+    }
+
+    // --- HN API ---
+    async function fetchHN() {
+        try {
+            const res = await fetch('https://hn.algolia.com/api/v1/search?tags=front_page');
+            const data = await res.json();
+            const container = document.getElementById('ticker-content');
+            container.innerHTML = data.hits.map(s => `<a class="ticker-item" href="https://news.ycombinator.com/item?id=${s.objectID}" target="_blank"><span style="color:#ff6600;font-weight:bold;margin-right:10px">${s.points}p</span> ${s.title.toUpperCase()}</a>`).join('');
+            container.innerHTML += container.innerHTML;
+        } catch (e) {}
+    }
+
+    fetchHN();
+    draw();
+</script>
+</body>
+</html>
